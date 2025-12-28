@@ -1,0 +1,8 @@
+{
+  "url": "https://confluence.example.com",
+  "login": "username",
+  "password": "password_or_token",
+  "command": "get-page",
+  "pageId": "123456"
+}
+

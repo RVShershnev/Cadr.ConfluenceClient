@@ -1,0 +1,10 @@
+{
+  "profiles": {
+    "Cadr.ConfluenceClient.Cli": {
+      "commandName": "Project"
+    },
+    "Container (Dockerfile)": {
+      "commandName": "Docker"
+    }
+  }
+}

@@ -1,0 +1,31 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 18
+VisualStudioVersion = 18.3.11312.210
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Cadr.ConfluenceClient", "Cadr.ConfluenceClient\Cadr.ConfluenceClient.csproj", "{F3015235-2F3F-4ACD-8B4F-660556395A7C}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Cadr.ConfluenceClient.Cli", "Cadr.ConfluenceClient.Cli\Cadr.ConfluenceClient.Cli.csproj", "{125EB338-1627-4B0D-ABEC-6E1430F3DC2F}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{F3015235-2F3F-4ACD-8B4F-660556395A7C}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{F3015235-2F3F-4ACD-8B4F-660556395A7C}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{F3015235-2F3F-4ACD-8B4F-660556395A7C}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{F3015235-2F3F-4ACD-8B4F-660556395A7C}.Release|Any CPU.Build.0 = Release|Any CPU
+		{125EB338-1627-4B0D-ABEC-6E1430F3DC2F}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{125EB338-1627-4B0D-ABEC-6E1430F3DC2F}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{125EB338-1627-4B0D-ABEC-6E1430F3DC2F}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{125EB338-1627-4B0D-ABEC-6E1430F3DC2F}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ExtensibilityGlobals) = postSolution
+		SolutionGuid = {D68CF577-3F65-4202-B8E3-37F3D6BF1E82}
+	EndGlobalSection
+EndGlobal

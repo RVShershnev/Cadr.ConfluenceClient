@@ -1,0 +1,34 @@
+[
+  {
+    "command": "get-page",
+    "url": "https://confluence.example.com",
+    "login": "username",
+    "password": "password_or_token",
+    "parameters": {
+      "pageId": "123456",
+      "output": "json"
+    }
+  },
+  {
+    "command": "create-page",
+    "url": "https://confluence.example.com",
+    "login": "username",
+    "password": "password_or_token",
+    "parameters": {
+      "spaceKey": "TEST",
+      "title": "Новая страница",
+      "contentFile": "content.html"
+    }
+  },
+  {
+    "command": "update-page",
+    "url": "https://confluence.example.com",
+    "login": "username",
+    "password": "password_or_token",
+    "parameters": {
+      "pageId": "123456",
+      "contentFile": "updated-content.html"
+    }
+  }
+]
+
