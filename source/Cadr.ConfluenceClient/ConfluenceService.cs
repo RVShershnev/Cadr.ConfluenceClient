@@ -1,9 +1,10 @@
+using Cadr.ConfluenceClient.Models;
+using DecEA.ConfluencePublisher.Models;
+using Newtonsoft.Json;
 using System.ComponentModel.DataAnnotations;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.RegularExpressions;
-using DecEA.ConfluencePublisher.Models;
-using Newtonsoft.Json;
 
 namespace Cadr.ConfluenceClient;
 
@@ -147,6 +148,144 @@ public class ConfluenceService : IDisposable
                     storage = new
                     {
                         value = content,
+                        representation
+                    }
+                }
+            };
+
+            var json = JsonConvert.SerializeObject(updateData);
+            var url = $"{_baseUrl}/rest/api/content/{pageId}";
+
+            var contentData = new StringContent(json, Encoding.UTF8, "application/json");
+            var response = await _httpClient.PutAsync(url, contentData);
+
+            response.EnsureSuccessStatusCode();
+
+            var responseJson = await response.Content.ReadAsStringAsync();
+            var updatedPage = JsonConvert.DeserializeObject<ConfluencePage>(responseJson);
+
+            if (updatedPage == null)
+            {
+                throw new Exception("Не удалось десериализовать ответ от Confluence API");
+            }
+
+            return updatedPage;
+        }
+        catch (HttpRequestException ex)
+        {
+            throw new Exception($"Ошибка при обновлении страницы в Confluence API: {ex.Message}", ex);
+        }
+        catch (Exception ex)
+        {
+            throw new Exception($"Ошибка при обновлении страницы: {ex.Message}", ex);
+        }
+    }
+
+    /// <summary>
+    /// Заменяет содержимое внутри блока между макросами anchor EA.IN.lmd и EA.OUT.lmd в контенте страницы
+    /// Добавляет цветовые метки только для нового добавленного текста (HTML-теги не окрашиваются)
+    /// </summary>
+    /// <param name="currentContent">Текущий контент страницы</param>
+    /// <param name="newContent">Новое содержимое для вставки в регион</param>
+    /// <returns>Контент с обновленным содержимым региона и цветовыми метками для добавленного текста</returns>
+    public string ReplaceAnchorTemplate(string currentContent, string newContent, AnchorTemplate template)
+    {
+        if (string.IsNullOrEmpty(currentContent))
+        {
+            return currentContent;
+        }
+        try
+        {
+
+            var startPattern = $"{template.In}{AnchorTemplate.MacroEnd}";
+            var endPattern = @$"{template.Out}{AnchorTemplate.MacroEnd}";
+                        
+            //var prevEndPattern = "<ac:structured-macro ac:name=\"anchor\" ac:schema-version=\"1\" ac:macro-id=\"ca8e6a78-cbd4-4611-91fa-2d8b723345b6\"><ac:parameter ac:name=\"\">";
+
+            var startMatch = currentContent.IndexOf(startPattern);
+            var endMatch = currentContent.IndexOf(endPattern);
+
+            if (startMatch == -1 || endMatch == -1)
+            {
+                // Если не нашли anchor'ы, возвращаем исходный контент
+                throw new Exception("startPattern or endPattern is not found");
+            }
+
+            var startIndex = startMatch + startPattern.Length;
+            var endIndex = endMatch - AnchorTemplate.MacroStartLenght;
+
+            // Проверяем, что startAnchor идет перед endAnchor
+            if (startIndex > endIndex)
+            {
+                // Если порядок неправильный, возвращаем исходный контент
+                throw new Exception("startPattern must be earlier than endPattern");
+            }
+
+            // Удаляем существующий контент между тегами и вставляем newContent
+            var result = currentContent.Substring(0, startIndex) +
+                       newContent +
+                       currentContent.Substring(endIndex);
+
+            // Приводим к структурированному формату HTML и проверяем корректность
+            //result = ValidateAndFixHtml(result);
+            result = result.Replace("<p><ac:structured-macro ac:name=\"anchor\" ac:schema-version=\"1\" ac:macro-id=", "<ac:structured-macro ac:name=\"anchor\" ac:schema-version=\"1\" ac:macro-id=");
+            result = result.Replace($"{AnchorTemplate.MacroEnd}</p>", $"{AnchorTemplate.MacroEnd}");
+            return result;
+        }
+        catch (Exception ex)
+        {
+            // В случае ошибки возвращаем исходный контент
+            return currentContent;
+        }
+    }
+
+
+    /// <summary>
+    /// Обновляет содержимое страницы в Confluence
+    /// </summary>
+    /// <param name="pageId">ID страницы для обновления</param>
+    /// <param name="content">Новое содержимое страницы (в формате Confluence Storage Format или HTML)</param>
+    /// <param name="templates">Якоря для вставки контента</param>
+    /// <param name="title">Новый заголовок страницы (опционально, если null - заголовок не изменяется)</param>
+    /// <param name="representation">Формат представления контента: "storage" (по умолчанию) или "wiki"</param>
+    /// <returns>Обновленная страница</returns>
+    public async Task<ConfluencePage> UpdatePageWithAnchorTemplateAsync(string pageId, string content, List<AnchorTemplate> templates, string? title = null, string representation = "storage")
+    {
+        try
+        {
+            // Получаем текущую страницу для получения версии и других метаданных
+            var currentPage = await GetPageAsync(pageId, "version,space,body.storage");            
+            var currentContent = currentPage.Body?.Storage?.Value ?? string.Empty;
+
+            if (currentPage.Version == null)
+            {
+                throw new Exception("Не удалось получить версию страницы");
+            }
+
+            string newContetnt = ReplaceAnchorTemplate(currentContent, content, templates[0]);
+            for( var i = 1; i< templates.Count; i++)
+            {
+                newContetnt = ReplaceAnchorTemplate(currentContent, newContetnt, templates[i]);
+            }
+            if (newContetnt == null)
+            {
+                throw new Exception("Не удалось получить новый контент");
+            }
+            // Подготавливаем данные для обновления
+            var updateData = new
+            {
+                id = pageId,
+                type = "page",
+                title = title ?? currentPage.Title,
+                version = new
+                {
+                    number = currentPage.Version.Number + 1
+                },
+                body = new
+                {
+                    storage = new
+                    {
+                        value = newContetnt,
                         representation
                     }
                 }

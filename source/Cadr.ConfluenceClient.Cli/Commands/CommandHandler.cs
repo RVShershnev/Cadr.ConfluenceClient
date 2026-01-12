@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using Cadr.ConfluenceClient;
+using Cadr.ConfluenceClient.Models;
 using DecEA.ConfluencePublisher.Models;
 
 namespace Cadr.ConfluenceClient.Cli.Commands;
@@ -23,6 +24,7 @@ public class CommandHandler
             "find-page" => await FindPageAsync(arguments),
             "create-page" => await CreatePageAsync(arguments),
             "update-page" => await UpdatePageAsync(arguments),
+            "update-page-anchor-template" => await UpdatePageAnchorTemplateAsync(arguments),
             "upsert-page" => await UpsertPageAsync(arguments),
             "update-from-file" => await UpdateFromFileAsync(arguments),
             "list-pages" => await ListPagesAsync(arguments),
@@ -226,6 +228,50 @@ public class CommandHandler
         try
         {
             var page = await _service.UpdatePageAsync(pageId, content, title, representation);
+            Console.WriteLine($"✅ Страница успешно обновлена!");
+            DisplayPageInfo(page);
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"Ошибка при обновлении страницы: {ex.Message}");
+            return 1;
+        }
+    }
+
+    private async Task<int> UpdatePageAnchorTemplateAsync(Dictionary<string, string?> args)
+    {
+        var pageId = GetRequiredArg(args, "pageId");
+        if (pageId == null) return 1;
+
+        var content = GetOptionalArg(args, "content");
+        var contentFile = GetOptionalArg(args, "contentFile") ?? GetOptionalArg(args, "content-file");
+
+        if (string.IsNullOrEmpty(content) && !string.IsNullOrEmpty(contentFile))
+        {
+            if (!File.Exists(contentFile))
+            {
+                Console.Error.WriteLine($"Файл не найден: {contentFile}");
+                return 1;
+            }
+            content = await File.ReadAllTextAsync(contentFile, Encoding.UTF8);
+        }
+
+        if (string.IsNullOrEmpty(content))
+        {
+            Console.Error.WriteLine("Ошибка: Не указано содержимое страницы (-content или -contentFile)");
+            return 1;
+        }
+
+        var title = GetOptionalArg(args, "title");
+        var representation = GetOptionalArg(args, "representation") ?? "storage";
+
+        var JsonTemplates = GetOptionalArg(args, "title");
+        List<AnchorTemplate> templates = JsonSerializer.Deserialize<List<AnchorTemplate>>(JsonTemplates);
+
+        try
+        {
+            var page = await _service.UpdatePageWithAnchorTemplateAsync(pageId, content, templates, title, representation);
             Console.WriteLine($"✅ Страница успешно обновлена!");
             DisplayPageInfo(page);
             return 0;
