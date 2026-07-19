@@ -319,9 +319,11 @@ internal class Program
         ConsoleOutput.WriteLine("  update-page -pageId <id> -contentFile <file>  Обновить страницу");
         ConsoleOutput.WriteLine("  upsert-page -spaceKey <key> -title <t> -contentFile <file>  Обновить/создать страницу");
         ConsoleOutput.WriteLine("  list-pages -spaceKey <key>               Получить все страницы пространства");
+        ConsoleOutput.WriteLine("  list-spaces                              Получить доступные пространства");
         ConsoleOutput.WriteLine("  get-children -pageId <id>                Получить дочерние страницы");
         ConsoleOutput.WriteLine("  get-ancestors -pageId <id>               Получить родительские страницы");
         ConsoleOutput.WriteLine("  sync-space -spaceKey <key>               Синхронизировать пространство");
+        ConsoleOutput.WriteLine("  download-space -spaceKey <key> [-force]  Скачать пространство как HTML");
         ConsoleOutput.WriteLine("  replace-region -pageId <id> -newContentFile <file>  Заменить содержимое региона");
         ConsoleOutput.WriteLine();
         ConsoleOutput.WriteLine("Служебные команды:");
@@ -632,6 +634,9 @@ internal class Program
         ConsoleOutput.WriteLine("    Обязательные: -spaceKey");
         ConsoleOutput.WriteLine("    Опциональные: -output, -output-file");
         ConsoleOutput.WriteLine();
+        ConsoleOutput.WriteLine("  list-spaces                   Получить доступные пространства (ключ и наименование)");
+        ConsoleOutput.WriteLine("    Опциональные: -output, -output-file");
+        ConsoleOutput.WriteLine();
         ConsoleOutput.WriteLine("  get-children                  Получить дочерние страницы");
         ConsoleOutput.WriteLine("    Обязательные: -pageId");
         ConsoleOutput.WriteLine("    Опциональные: -output, -output-file");
@@ -643,6 +648,10 @@ internal class Program
         ConsoleOutput.WriteLine("  sync-space                    Синхронизировать пространство");
         ConsoleOutput.WriteLine("    Обязательные: -spaceKey");
         ConsoleOutput.WriteLine("    Опциональные: -outputDir, -ignoreFile");
+        ConsoleOutput.WriteLine();
+        ConsoleOutput.WriteLine("  download-space                Скачать пространство как HTML по иерархии");
+        ConsoleOutput.WriteLine("    Обязательные: -spaceKey");
+        ConsoleOutput.WriteLine("    Опциональные: -outputDir, -force (полная перекачка, без инкремента)");
         ConsoleOutput.WriteLine();
         ConsoleOutput.WriteLine("  replace-region                Заменить содержимое региона на странице");
         ConsoleOutput.WriteLine("    Обязательные: -pageId, -newContent или -newContentFile");

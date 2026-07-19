@@ -28,9 +28,11 @@ public class CommandHandler
             "upsert-page" => await UpsertPageAsync(arguments),
             "update-from-file" => await UpdateFromFileAsync(arguments),
             "list-pages" => await ListPagesAsync(arguments),
+            "list-spaces" => await ListSpacesAsync(arguments),
             "get-children" => await GetChildrenAsync(arguments),
             "get-ancestors" => await GetAncestorsAsync(arguments),
             "sync-space" => await SyncSpaceAsync(arguments),
+            "download-space" => await DownloadSpaceAsync(arguments),
             "replace-region" => await ReplaceRegionAsync(arguments),
             _ => UnknownCommand(command)
         };
@@ -401,6 +403,50 @@ public class CommandHandler
         }
     }
 
+    private async Task<int> ListSpacesAsync(Dictionary<string, string?> args)
+    {
+        try
+        {
+            var spaces = await _service.GetSpacesAsync();
+
+            var output = GetOptionalArg(args, "output");
+            var outputFile = GetOptionalArg(args, "output-file");
+
+            if (!string.IsNullOrEmpty(outputFile))
+            {
+                var json = JsonSerializer.Serialize(spaces, new JsonSerializerOptions { WriteIndented = true });
+                await File.WriteAllTextAsync(outputFile, json, Encoding.UTF8);
+                Console.WriteLine($"Список пространств сохранен в файл: {outputFile}");
+            }
+            else if (output == "json")
+            {
+                var json = JsonSerializer.Serialize(spaces, new JsonSerializerOptions { WriteIndented = true });
+                Console.WriteLine(json);
+            }
+            else
+            {
+                Console.WriteLine($"Найдено пространств: {spaces.Count}");
+                int index = 1;
+                foreach (var space in spaces)
+                {
+                    Console.WriteLine($"{index}. [{space.Key}] {space.Name}");
+                    if (!string.IsNullOrEmpty(space.Type))
+                    {
+                        Console.WriteLine($"   Тип: {space.Type}");
+                    }
+                    index++;
+                }
+            }
+
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"Ошибка при получении списка пространств: {ex.Message}");
+            return 1;
+        }
+    }
+
     private async Task<int> GetChildrenAsync(Dictionary<string, string?> args)
     {
         var pageId = GetRequiredArg(args, "pageId");
@@ -520,6 +566,31 @@ public class CommandHandler
         catch (Exception ex)
         {
             Console.Error.WriteLine($"Ошибка при синхронизации пространства: {ex.Message}");
+            return 1;
+        }
+    }
+
+    private async Task<int> DownloadSpaceAsync(Dictionary<string, string?> args)
+    {
+        var spaceKey = GetRequiredArg(args, "spaceKey");
+        if (spaceKey == null) return 1;
+
+        var outputDir = GetOptionalArg(args, "outputDir") ?? GetOptionalArg(args, "output-dir");
+        var forceFull = args.ContainsKey("force")
+                        || args.ContainsKey("forceFull")
+                        || args.ContainsKey("force-full");
+
+        try
+        {
+            var (spaceDirectory, savedCount, skippedCount) =
+                await _service.DownloadSpaceAsync(spaceKey, outputDir, forceFull);
+            Console.WriteLine(
+                $"✅ Пространство '{spaceKey}' скачано: обновлено {savedCount}, пропущено {skippedCount} -> {spaceDirectory}");
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"Ошибка при скачивании пространства: {ex.Message}");
             return 1;
         }
     }

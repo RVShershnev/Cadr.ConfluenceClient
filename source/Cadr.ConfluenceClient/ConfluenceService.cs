@@ -566,20 +566,73 @@ public class ConfluenceService : IDisposable
     }
 
     /// <summary>
+    /// Получает список пространств, доступных текущему пользователю
+    /// </summary>
+    /// <returns>Список пространств с ключом и наименованием</returns>
+    public async Task<List<ConfluenceSpace>> GetSpacesAsync()
+    {
+        try
+        {
+            var spaces = new List<ConfluenceSpace>();
+            var limit = 50;
+            var start = 0;
+            var hasMore = true;
+
+            while (hasMore)
+            {
+                var url = $"{_baseUrl}/rest/api/space?limit={limit}&start={start}";
+
+                var response = await _httpClient.GetAsync(url);
+                response.EnsureSuccessStatusCode();
+
+                var json = await response.Content.ReadAsStringAsync();
+                var spaceList = JsonConvert.DeserializeObject<ConfluenceSpaceList>(json);
+
+                if (spaceList?.Results == null || spaceList.Results.Count == 0)
+                {
+                    break;
+                }
+
+                spaces.AddRange(spaceList.Results);
+
+                hasMore = !string.IsNullOrEmpty(spaceList.Links?.Next) ||
+                          spaceList.Links?.Next == null && spaceList.Size == limit;
+
+                start += limit;
+            }
+
+            return spaces;
+        }
+        catch (HttpRequestException ex)
+        {
+            throw new Exception($"Ошибка при запросе к Confluence API: {ex.Message}", ex);
+        }
+        catch (Exception ex)
+        {
+            throw new Exception($"Ошибка при получении списка пространств: {ex.Message}", ex);
+        }
+    }
+
+    /// <summary>
     /// Получает все страницы пространства
     /// </summary>
-    public async Task<List<ConfluencePage>> GetAllPagesBySpaceAsync(string spaceKey)
+    /// <param name="spaceKey">Ключ пространства</param>
+    /// <param name="expand">Дополнительные поля для расширения</param>
+    public async Task<List<ConfluencePage>> GetAllPagesBySpaceAsync(string spaceKey, string? expand = null)
     {
         var allPages = new List<ConfluencePage>();
         var limit = 25;
         var start = 0;
         var hasMore = true;
+        var expandParam = string.IsNullOrEmpty(expand)
+            ? "space,version,body.storage"
+            : expand;
 
         while (hasMore)
         {
             // Правильно кодируем ключ пространства для URL (особенно важно для кириллицы)
             var encodedSpaceKey = Uri.EscapeDataString(spaceKey);
-            var url = $"{_baseUrl}/rest/api/content?spaceKey={encodedSpaceKey}&type=page&limit={limit}&start={start}&expand=space,version,body.storage";
+            var url = $"{_baseUrl}/rest/api/content?spaceKey={encodedSpaceKey}&type=page&limit={limit}&start={start}&expand={expandParam}";
 
             var response = await _httpClient.GetAsync(url);
             response.EnsureSuccessStatusCode();
@@ -605,6 +658,381 @@ public class ConfluenceService : IDisposable
         }
 
         return allPages;
+    }
+
+    private const string DownloadManifestFileName = ".confluence-download.json";
+
+    /// <summary>
+    /// Скачивает пространство Confluence в структуру директорий по иерархии страниц.
+    /// Каждая страница сохраняется как HTML-файл; дочерние страницы — в подпапке с именем родителя.
+    /// Повторный запуск докачивает только новые и изменённые страницы (по манифесту .confluence-download.json).
+    /// </summary>
+    /// <param name="spaceKey">Ключ пространства</param>
+    /// <param name="outputDirectory">Директория для сохранения (по умолчанию — текущая)</param>
+    /// <param name="forceFullDownload">Игнорировать манифест и перекачать все страницы</param>
+    /// <returns>Путь к корневой директории, число сохранённых и пропущенных страниц</returns>
+    public async Task<(string SpaceDirectory, int SavedCount, int SkippedCount)> DownloadSpaceAsync(
+        string spaceKey,
+        string? outputDirectory = null,
+        bool forceFullDownload = false)
+    {
+        outputDirectory ??= Directory.GetCurrentDirectory();
+        var spaceDir = Path.Combine(outputDirectory, SanitizeFileName(spaceKey));
+        Directory.CreateDirectory(spaceDir);
+
+        Console.WriteLine($"Скачивание пространства '{spaceKey}'...");
+        Console.WriteLine($"Директория вывода: {spaceDir}");
+        if (forceFullDownload)
+        {
+            Console.WriteLine("Режим: полная перекачка (-force)");
+        }
+
+        // Фаза 1: лёгкий список без body
+        var allPages = await GetAllPagesBySpaceAsync(spaceKey, "ancestors,space,version");
+        Console.WriteLine($"Найдено страниц: {allPages.Count}");
+
+        var pagesById = allPages.ToDictionary(p => p.Id, p => p);
+        var (rootPages, childrenByParentId) = BuildPageTree(allPages, spaceKey, pagesById);
+        Console.WriteLine($"Корневых страниц: {rootPages.Count}");
+
+        var plannedEntries = BuildPlannedDownloadEntries(rootPages, childrenByParentId, allPages);
+        var previousManifest = forceFullDownload ? null : LoadDownloadManifest(spaceDir);
+        var previousById = previousManifest?.Pages.ToDictionary(p => p.Id, p => p)
+                           ?? new Dictionary<string, SpaceDownloadPageEntry>();
+
+        var savedCount = 0;
+        var skippedCount = 0;
+        var newManifestEntries = new List<SpaceDownloadPageEntry>();
+
+        foreach (var planned in plannedEntries)
+        {
+            var absolutePath = Path.Combine(spaceDir, planned.RelativePath);
+            previousById.TryGetValue(planned.Id, out var previous);
+            var fileExists = File.Exists(absolutePath);
+
+            var unchanged = !forceFullDownload
+                            && previous != null
+                            && previous.Version == planned.Version
+                            && string.Equals(previous.RelativePath, planned.RelativePath, StringComparison.OrdinalIgnoreCase)
+                            && fileExists;
+
+            if (unchanged)
+            {
+                skippedCount++;
+                newManifestEntries.Add(planned);
+                Console.WriteLine($"Пропущена (без изменений): {planned.Title}");
+                continue;
+            }
+
+            // Перемещение при той же версии: переносим локальный файл без повторной загрузки body
+            if (!forceFullDownload
+                && previous != null
+                && previous.Version == planned.Version
+                && !string.Equals(previous.RelativePath, planned.RelativePath, StringComparison.OrdinalIgnoreCase))
+            {
+                var oldAbsolutePath = Path.Combine(spaceDir, previous.RelativePath);
+                if (File.Exists(oldAbsolutePath))
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(absolutePath)!);
+                    if (fileExists)
+                    {
+                        File.Delete(absolutePath);
+                    }
+                    File.Move(oldAbsolutePath, absolutePath);
+                    TryDeleteEmptyDirectories(Path.GetDirectoryName(oldAbsolutePath)!, spaceDir);
+                    savedCount++;
+                    newManifestEntries.Add(planned);
+                    Console.WriteLine($"Перемещена страница: {planned.Title} -> {absolutePath}");
+                    continue;
+                }
+            }
+
+            var fullPage = await GetPageAsync(planned.Id, "body.storage,body.view,version,space");
+            var content = fullPage.Body?.View?.Value
+                          ?? fullPage.Body?.Storage?.Value
+                          ?? string.Empty;
+            var html = WrapAsHtmlDocument(fullPage.Title, content);
+
+            Directory.CreateDirectory(Path.GetDirectoryName(absolutePath)!);
+            File.WriteAllText(absolutePath, html, Encoding.UTF8);
+
+            planned.Title = fullPage.Title;
+            planned.Version = fullPage.Version?.Number ?? planned.Version;
+            newManifestEntries.Add(planned);
+            savedCount++;
+            Console.WriteLine($"Сохранена страница: {planned.Title} -> {absolutePath}");
+        }
+
+        CleanupRemovedPages(spaceDir, previousById, newManifestEntries);
+        SaveDownloadManifest(spaceDir, spaceKey, newManifestEntries);
+
+        Console.WriteLine($"Скачивание завершено. Сохранено: {savedCount}, пропущено: {skippedCount}");
+        return (spaceDir, savedCount, skippedCount);
+    }
+
+    private static (List<ConfluencePage> Roots, Dictionary<string, List<ConfluencePage>> ChildrenByParentId)
+        BuildPageTree(
+            List<ConfluencePage> allPages,
+            string spaceKey,
+            Dictionary<string, ConfluencePage> pagesById)
+    {
+        var childrenByParentId = new Dictionary<string, List<ConfluencePage>>();
+        var rootPages = new List<ConfluencePage>();
+
+        foreach (var page in allPages)
+        {
+            var parentId = GetParentPageId(page, spaceKey, pagesById);
+            if (parentId == null)
+            {
+                rootPages.Add(page);
+                continue;
+            }
+
+            if (!childrenByParentId.TryGetValue(parentId, out var children))
+            {
+                children = new List<ConfluencePage>();
+                childrenByParentId[parentId] = children;
+            }
+
+            children.Add(page);
+        }
+
+        return (rootPages, childrenByParentId);
+    }
+
+    private List<SpaceDownloadPageEntry> BuildPlannedDownloadEntries(
+        List<ConfluencePage> rootPages,
+        Dictionary<string, List<ConfluencePage>> childrenByParentId,
+        List<ConfluencePage> allPages)
+    {
+        var entries = new List<SpaceDownloadPageEntry>();
+        var usedNames = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+        var plannedIds = new HashSet<string>();
+
+        void Walk(ConfluencePage page, string currentDirRelative)
+        {
+            if (!plannedIds.Add(page.Id))
+            {
+                return;
+            }
+
+            var dirKey = currentDirRelative;
+            var safeName = GetUniqueName(dirKey, SanitizeFileName(page.Title), usedNames);
+            var relativePath = string.IsNullOrEmpty(currentDirRelative)
+                ? $"{safeName}.html"
+                : Path.Combine(currentDirRelative, $"{safeName}.html");
+
+            entries.Add(new SpaceDownloadPageEntry
+            {
+                Id = page.Id,
+                Title = page.Title,
+                Version = page.Version?.Number ?? 0,
+                RelativePath = relativePath
+            });
+
+            if (!childrenByParentId.TryGetValue(page.Id, out var children) || children.Count == 0)
+            {
+                return;
+            }
+
+            var childrenRelative = string.IsNullOrEmpty(currentDirRelative)
+                ? safeName
+                : Path.Combine(currentDirRelative, safeName);
+
+            foreach (var child in children)
+            {
+                Walk(child, childrenRelative);
+            }
+        }
+
+        foreach (var root in rootPages)
+        {
+            Walk(root, string.Empty);
+        }
+
+        foreach (var orphan in allPages.Where(p => !plannedIds.Contains(p.Id)))
+        {
+            Walk(orphan, string.Empty);
+        }
+
+        return entries;
+    }
+
+    private static string? GetParentPageId(
+        ConfluencePage page,
+        string spaceKey,
+        Dictionary<string, ConfluencePage> pagesById)
+    {
+        var ancestors = page.Ancestors;
+        if (ancestors == null || ancestors.Count == 0)
+        {
+            return null;
+        }
+
+        // Ближайший предок типа page из того же пространства
+        for (var i = ancestors.Count - 1; i >= 0; i--)
+        {
+            var ancestor = ancestors[i];
+            if (ancestor.Type != "page")
+            {
+                continue;
+            }
+
+            if (!string.IsNullOrEmpty(ancestor.Space?.Key) &&
+                !string.Equals(ancestor.Space.Key, spaceKey, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (pagesById.ContainsKey(ancestor.Id))
+            {
+                return ancestor.Id;
+            }
+        }
+
+        return null;
+    }
+
+    private static SpaceDownloadManifest? LoadDownloadManifest(string spaceDir)
+    {
+        var path = Path.Combine(spaceDir, DownloadManifestFileName);
+        if (!File.Exists(path))
+        {
+            return null;
+        }
+
+        try
+        {
+            var json = File.ReadAllText(path, Encoding.UTF8);
+            return JsonConvert.DeserializeObject<SpaceDownloadManifest>(json);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Предупреждение: не удалось прочитать манифест ({ex.Message}). Будет выполнена полная загрузка.");
+            return null;
+        }
+    }
+
+    private static void SaveDownloadManifest(string spaceDir, string spaceKey, List<SpaceDownloadPageEntry> pages)
+    {
+        var manifest = new SpaceDownloadManifest
+        {
+            SpaceKey = spaceKey,
+            DownloadedAt = DateTimeOffset.UtcNow,
+            Pages = pages
+        };
+
+        var path = Path.Combine(spaceDir, DownloadManifestFileName);
+        File.WriteAllText(path, JsonConvert.SerializeObject(manifest, Formatting.Indented), Encoding.UTF8);
+    }
+
+    private static void CleanupRemovedPages(
+        string spaceDir,
+        Dictionary<string, SpaceDownloadPageEntry> previousById,
+        List<SpaceDownloadPageEntry> currentEntries)
+    {
+        var currentIds = currentEntries.Select(p => p.Id).ToHashSet();
+        var currentPaths = currentEntries
+            .Select(p => p.RelativePath)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var previous in previousById.Values)
+        {
+            if (currentIds.Contains(previous.Id))
+            {
+                // Страница ещё есть, но путь мог смениться — старый файл уже перенесён или перезаписан
+                if (currentPaths.Contains(previous.RelativePath))
+                {
+                    continue;
+                }
+            }
+
+            var absolutePath = Path.Combine(spaceDir, previous.RelativePath);
+            if (!File.Exists(absolutePath))
+            {
+                continue;
+            }
+
+            // Не удаляем, если этот путь сейчас занят другой актуальной страницей
+            if (currentPaths.Contains(previous.RelativePath))
+            {
+                continue;
+            }
+
+            File.Delete(absolutePath);
+            Console.WriteLine($"Удалён локальный файл (страница отсутствует в Confluence): {absolutePath}");
+            TryDeleteEmptyDirectories(Path.GetDirectoryName(absolutePath)!, spaceDir);
+        }
+    }
+
+    private static void TryDeleteEmptyDirectories(string directory, string stopAtDirectory)
+    {
+        var current = Path.GetFullPath(directory);
+        var stopAt = Path.GetFullPath(stopAtDirectory);
+
+        while (!string.IsNullOrEmpty(current)
+               && !string.Equals(current, stopAt, StringComparison.OrdinalIgnoreCase)
+               && current.StartsWith(stopAt, StringComparison.OrdinalIgnoreCase))
+        {
+            if (!Directory.Exists(current) || Directory.EnumerateFileSystemEntries(current).Any())
+            {
+                break;
+            }
+
+            Directory.Delete(current);
+            current = Path.GetDirectoryName(current) ?? string.Empty;
+        }
+    }
+
+    private static string GetUniqueName(
+        string directory,
+        string baseName,
+        Dictionary<string, HashSet<string>> usedNamesByDir)
+    {
+        if (string.IsNullOrWhiteSpace(baseName))
+        {
+            baseName = "page";
+        }
+
+        if (!usedNamesByDir.TryGetValue(directory, out var usedNames))
+        {
+            usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            usedNamesByDir[directory] = usedNames;
+        }
+
+        var name = baseName;
+        var suffix = 2;
+        while (!usedNames.Add(name))
+        {
+            name = $"{baseName}_{suffix}";
+            suffix++;
+        }
+
+        return name;
+    }
+
+    private static string WrapAsHtmlDocument(string title, string bodyContent)
+    {
+        // body.view уже отдаёт HTML-фрагмент; storage — Confluence Storage Format.
+        // Оборачиваем в полноценный документ для удобного просмотра в браузере.
+        if (bodyContent.Contains("<html", StringComparison.OrdinalIgnoreCase))
+        {
+            return bodyContent;
+        }
+
+        return $"""
+            <!DOCTYPE html>
+            <html lang="ru">
+            <head>
+            <meta charset="utf-8" />
+            <title>{System.Net.WebUtility.HtmlEncode(title)}</title>
+            </head>
+            <body>
+            <h1>{System.Net.WebUtility.HtmlEncode(title)}</h1>
+            {bodyContent}
+            </body>
+            </html>
+            """;
     }
 
     /// <summary>

@@ -48,6 +48,24 @@ public class ConfluenceSpace
     public string Type { get; set; } = string.Empty;
 }
 
+public class ConfluenceSpaceList
+{
+    [JsonProperty("results")]
+    public List<ConfluenceSpace> Results { get; set; } = new List<ConfluenceSpace>();
+
+    [JsonProperty("start")]
+    public int Start { get; set; }
+
+    [JsonProperty("limit")]
+    public int Limit { get; set; }
+
+    [JsonProperty("size")]
+    public int Size { get; set; }
+
+    [JsonProperty("_links")]
+    public ConfluencePageListLinks? Links { get; set; }
+}
+
 public class ConfluenceVersion
 {
     [JsonProperty("number")]
