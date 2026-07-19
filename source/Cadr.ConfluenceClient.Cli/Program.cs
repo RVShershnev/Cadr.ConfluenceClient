@@ -323,7 +323,8 @@ internal class Program
         ConsoleOutput.WriteLine("  get-children -pageId <id>                Получить дочерние страницы");
         ConsoleOutput.WriteLine("  get-ancestors -pageId <id>               Получить родительские страницы");
         ConsoleOutput.WriteLine("  sync-space -spaceKey <key>               Синхронизировать пространство");
-        ConsoleOutput.WriteLine("  download-space -spaceKey <key> [-force]  Скачать пространство как HTML");
+        ConsoleOutput.WriteLine("  download-space -spaceKey <key> [-outputDir <dir>] [-force]");
+        ConsoleOutput.WriteLine("                                           Скачать пространство как HTML (инкрементально)");
         ConsoleOutput.WriteLine("  replace-region -pageId <id> -newContentFile <file>  Заменить содержимое региона");
         ConsoleOutput.WriteLine();
         ConsoleOutput.WriteLine("Служебные команды:");
@@ -650,8 +651,11 @@ internal class Program
         ConsoleOutput.WriteLine("    Опциональные: -outputDir, -ignoreFile");
         ConsoleOutput.WriteLine();
         ConsoleOutput.WriteLine("  download-space                Скачать пространство как HTML по иерархии");
+        ConsoleOutput.WriteLine("    Повторный запуск докачивает только изменённые/новые страницы");
+        ConsoleOutput.WriteLine("    (манифест .confluence-download.json в каталоге пространства).");
         ConsoleOutput.WriteLine("    Обязательные: -spaceKey");
-        ConsoleOutput.WriteLine("    Опциональные: -outputDir, -force (полная перекачка, без инкремента)");
+        ConsoleOutput.WriteLine("    Опциональные: -outputDir, -force | -forceFull | -force-full");
+        ConsoleOutput.WriteLine("                  (-force — полная перекачка, игнорировать манифест)");
         ConsoleOutput.WriteLine();
         ConsoleOutput.WriteLine("  replace-region                Заменить содержимое региона на странице");
         ConsoleOutput.WriteLine("    Обязательные: -pageId, -newContent или -newContentFile");
@@ -664,6 +668,8 @@ internal class Program
         ConsoleOutput.WriteLine("  # Режим одной команды");
         ConsoleOutput.WriteLine("  Cadr.ConfluenceClient.Cli.exe -command get-page -url \"https://confluence.example.com\" -login \"user\" -password \"pass\" -pageId \"123\"");
         ConsoleOutput.WriteLine("  Cadr.ConfluenceClient.Cli.exe -command create-page -url \"https://confluence.example.com\" -login \"user\" -password \"pass\" -spaceKey \"TEST\" -title \"Новая страница\" -contentFile \"content.html\"");
+        ConsoleOutput.WriteLine("  Cadr.ConfluenceClient.Cli.exe -command download-space -url \"https://confluence.example.com\" -login \"user\" -password \"pass\" -spaceKey \"TEST\" -outputDir \"C:\\export\"");
+        ConsoleOutput.WriteLine("  Cadr.ConfluenceClient.Cli.exe -command download-space -url \"https://confluence.example.com\" -login \"user\" -password \"pass\" -spaceKey \"TEST\" -outputDir \"C:\\export\" -force");
         ConsoleOutput.WriteLine("  Cadr.ConfluenceClient.Cli.exe -config \"config.json\" -command get-page -pageId \"123\" -verbose");
         ConsoleOutput.WriteLine("  Cadr.ConfluenceClient.Cli.exe -commands \"commands.json\" -quiet");
     }
